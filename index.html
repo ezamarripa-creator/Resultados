@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SISTEMA SEMS - Dashboard Ejecutivo</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap');
+        
+        :root {
+            --negro: #0f172a;
+            --tierra: #78350f;
+            --beige: #f5f5f4;
+            --gris-base: #e2e8f0;
+            --crema: #fffbeb;
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background-color: var(--beige); 
+            color: var(--negro); 
+        }
+        
+        .color-rojo { background-color: #fecaca; color: #991b1b; font-weight: bold; }      
+        .color-amarillo { background-color: #fef08a; color: #854d0e; font-weight: bold; }  
+        .color-naranja { background-color: #fed7aa; color: #9a3412; font-weight: bold; }   
+        .color-verde { background-color: #bbf7d0; color: #166534; font-weight: bold; }     
+
+        .kpi-card { 
+            background: white; 
+            border-top: 4px solid var(--tierra); 
+            border-radius: 0.25rem; 
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); 
+        }
+        
+        .badge-riesgo {
+            background-color: var(--negro);
+            color: white;
+            font-size: 10px;
+            font-weight: 800;
+            padding: 4px 10px;
+            border-radius: 4px;
+        }
+
+        #loadingOverlay { 
+            display: none; 
+            background: rgba(15, 23, 42, 0.9); 
+            z-index: 9999; 
+            position: fixed; 
+            inset: 0; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+            color: white; 
+        }
+        
+        .table-sticky { max-height: 500px; overflow-y: auto; }
+        th { 
+            position: sticky; 
+            top: 0; 
+            background: var(--negro); 
+            color: var(--beige); 
+            z-index: 10; 
+            font-size: 0.7rem; 
+            text-transform: uppercase; 
+            padding: 1rem; 
+        }
+
+        select, input {
+            background-color: white;
+            border: 1px solid var(--gris-base);
+            transition: all 0.2s;
+        }
+
+        select:focus { border-color: var(--tierra); outline: none; }
+
+        .btn-export {
+            font-size: 10px;
+            font-weight: 800;
+            padding: 8px 16px;
+            border-radius: 2px;
+            text-transform: uppercase;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="loadingOverlay">
+        <div class="animate-spin rounded-full h-12 w-12 border-t-2 border-amber-500 mb-4"></div>
+        <p class="text-xs font-bold tracking-[0.3em] uppercase">Procesando Información...</p>
+    </div>
+
+    <nav class="bg-slate-950 text-white p-6 shadow-2xl border-b-4 border-amber-900">
+        <div class="container mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-4">
+                <div class="h-10 w-1 bg-amber-700"></div>
+                <div>
+                    <h1 class="text-xl font-light tracking-widest uppercase">Sistema de Análisis <span class="font-bold">COBAED</span></h1>
+                    <p class="text-[9px] text-slate-400 tracking-tighter">ESTABILIDAD · AUTORIDAD · CONTROL</p>
+                </div>
+            </div>
+            <div class="flex gap-4 items-center">
+                <input type="file" id="jsonInput" accept=".json" class="hidden">
+                <label for="jsonInput" class="bg-stone-200 text-slate-950 px-6 py-2 rounded-sm text-[10px] font-black cursor-pointer hover:bg-white transition uppercase">Cargar Datos</label>
+                <button onclick="clearDatabase()" class="text-stone-500 hover:text-red-400 text-[10px] uppercase font-bold">Reiniciar</button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container mx-auto p-4 lg:p-8">
+        
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-6 mb-8">
+            <div class="kpi-card p-6"><p class="text-[10px] font-bold text-slate-400 uppercase mb-2">Población Estudiantil</p><h2 id="kpi-alumnos" class="text-3xl font-bold">0</h2></div>
+            <div class="kpi-card p-6">
+                <div class="flex justify-between items-start mb-2">
+                    <p class="text-[10px] font-bold text-slate-400 uppercase">Muestra Filtrada</p>
+                    <span id="kpi-pct-riesgo" class="badge-riesgo">0% RIESGO</span>
+                </div>
+                <h2 id="kpi-registros" class="text-3xl font-bold">0</h2>
+            </div>
+            <div class="kpi-card p-6"><p class="text-[10px] font-bold text-slate-400 uppercase mb-2">Centros Educativos</p><h2 id="kpi-planteles" class="text-3xl font-bold">0</h2></div>
+            <div class="kpi-card p-6"><p class="text-[10px] font-bold text-slate-400 uppercase mb-2">Promedio General</p><h2 id="kpi-promedio" class="text-3xl font-bold text-amber-900">0.0</h2></div>
+            <div class="kpi-card p-6"><p class="text-[10px] font-bold text-slate-400 uppercase mb-2">Universo Total</p><h2 id="kpi-total-global" class="text-3xl font-bold text-slate-300">0</h2></div>
+        </div>
+
+        <div class="flex flex-col gap-4 mb-8">
+            <div class="bg-white p-6 rounded shadow-sm border border-stone-200 grid grid-cols-2 md:grid-cols-5 lg:grid-cols-10 gap-4">
+                <select id="f-plantel" onchange="applyFilters()" class="text-[10px] p-2 rounded"></select>
+                <select id="f-semestre" onchange="applyFilters()" class="text-[10px] p-2 rounded"></select>
+                <select id="f-materia" onchange="applyFilters()" class="text-[10px] p-2 rounded"></select>
+                <select id="f-docente" onchange="applyFilters()" class="text-[10px] p-2 rounded"></select>
+                <select id="f-turno-filter" onchange="applyFilters()" class="text-[10px] p-2 rounded"></select>
+                <select id="f-nucleo" onchange="applyFilters()" class="text-[10px] p-2 rounded"></select>
+                <select id="f-area" onchange="applyFilters()" class="text-[10px] p-2 rounded"></select>
+                <select id="f-tipo" onchange="applyFilters()" class="text-[10px] p-2 rounded"></select>
+                <select id="f-sector" onchange="applyFilters()" class="text-[10px] p-2 rounded"></select>
+                <select id="f-semaforo" onchange="applyFilters()" class="text-[10px] p-2 rounded font-bold border-amber-200 bg-crema">
+                    <option value="ALL">SEMÁFORO (TODOS)</option>
+                    <option value="ROJO">🔴 CRÍTICO (0 - 4.0)</option>
+                    <option value="AMARILLO">🟡 RIESGO (4.1 - 6.0)</option>
+                    <option value="NARANJA">🟠 REGULAR (6.1 - 8.0)</option>
+                    <option value="VERDE">🟢 ÓPTIMO (> 8.0)</option>
+                </select>
+            </div>
+            
+            <div class="flex justify-end gap-3">
+                <button onclick="exportToExcel()" class="btn-export bg-emerald-700 text-white hover:bg-emerald-800">
+                    📊 Exportar Excel
+                </button>
+                <button onclick="exportToPDF()" class="btn-export bg-red-800 text-white hover:bg-red-900">
+                    📄 Descargar Reporte PDF
+                </button>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
+            <div class="bg-white p-4 rounded shadow-sm border border-stone-100"><div id="chart-semaforo-dist" class="h-72"></div></div>
+            <div class="bg-white p-4 rounded shadow-sm border border-stone-100"><div id="chart-genero" class="h-72"></div></div>
+            <div class="bg-white p-4 rounded shadow-sm border border-stone-100"><div id="chart-turno" class="h-72"></div></div>
+            <div class="bg-white p-4 rounded shadow-sm border border-stone-100"><div id="chart-estatus" class="h-72"></div></div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
+            <div class="bg-white p-4 rounded shadow-sm border border-stone-100"><div id="chart-planteles" class="h-[600px]"></div></div>
+            <div class="bg-white p-4 rounded shadow-sm border border-stone-100"><div id="chart-materias" class="h-[600px]"></div></div>
+        </div>
+
+        <div class="bg-white rounded shadow-2xl border border-stone-200 overflow-hidden">
+            <div class="p-6 bg-slate-50 border-b flex flex-wrap justify-between items-center gap-4">
+                <h3 class="font-bold text-xs uppercase tracking-[0.2em] text-slate-600">Reporte Consolidado por Docente</h3>
+                <input type="text" id="search" onkeyup="searchTable()" placeholder="Escriba para buscar..." class="text-[11px] border border-stone-300 rounded-sm px-4 py-2 w-80">
+            </div>
+            <div class="table-sticky">
+                <table class="w-full text-left text-[11px]" id="dataTable">
+                    <thead>
+                        <tr>
+                            <th class="p-4">Plantel</th>
+                            <th>Turno</th> <th class="text-center">Grupo</th>
+                            <th>Materia</th>
+                            <th>Docente</th>
+                            <th class="text-center">Registros</th>
+                            <th class="text-center">Promedio Cal 1</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y divide-stone-100"></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const DB_NAME = 'SemsPremiumDB';
+        const STORE_NAME = 'records';
+        let db;
+        let dataGlobal = [];
+        let currentFilteredData = [];
+
+        const PALETA = {
+            negro: '#0f172a',
+            tierra: '#78350f',
+            beige: '#f5f5f4',
+            crema: '#fffbeb',
+            gris: '#94a3b8'
+        };
+
+        const initDB = () => {
+            return new Promise((resolve) => {
+                const request = indexedDB.open(DB_NAME, 1);
+                request.onupgradeneeded = (e) => e.target.result.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+                request.onsuccess = (e) => { db = e.target.result; resolve(); };
+            });
+        };
+
+        const loadFile = async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            document.getElementById('loadingOverlay').style.display = 'flex';
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+                const rawData = JSON.parse(event.target.result);
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                const store = tx.objectStore(STORE_NAME);
+                await store.clear();
+                const chunkSize = 5000;
+                for (let i = 0; i < rawData.length; i += chunkSize) {
+                    rawData.slice(i, i + chunkSize).forEach(item => store.add(item));
+                }
+                tx.oncomplete = () => {
+                    dataGlobal = rawData;
+                    setupFilters(); applyFilters();
+                    document.getElementById('loadingOverlay').style.display = 'none';
+                };
+            };
+            reader.readAsText(file);
+        };
+
+        const setupFilters = () => {
+            // Se agregó 'f-turno-filter': 'turno'
+            const fields = {
+                'f-plantel':'plantel', 
+                'f-semestre':'semestre', 
+                'f-materia':'materia', 
+                'f-docente':'nombre_doc', 
+                'f-turno-filter':'turno', 
+                'f-nucleo':'NUCLEO', 
+                'f-area':'Área de conocimiento', 
+                'f-tipo':'TIPO', 
+                'f-sector':'SECTOR'
+            };
+            Object.keys(fields).forEach(id => {
+                const vals = [...new Set(dataGlobal.map(item => item[fields[id]]))].filter(Boolean).sort();
+                let label = id.replace('f-', '').replace('-filter','').toUpperCase();
+                document.getElementById(id).innerHTML = `<option value="ALL">${label}</option>` + vals.map(v => `<option value="${v}">${v}</option>`).join('');
+            });
+        };
+
+        const applyFilters = () => {
+            const f = {
+                p: document.getElementById('f-plantel').value,
+                s: document.getElementById('f-semestre').value,
+                m: document.getElementById('f-materia').value,
+                d: document.getElementById('f-docente').value,
+                tr: document.getElementById('f-turno-filter').value,
+                n: document.getElementById('f-nucleo').value,
+                a: document.getElementById('f-area').value,
+                t: document.getElementById('f-tipo').value,
+                sec: document.getElementById('f-sector').value,
+                sema: document.getElementById('f-semaforo').value
+            };
+
+            currentFilteredData = dataGlobal.filter(d => {
+                const pass = (f.p === 'ALL' || d.plantel == f.p) && 
+                             (f.s === 'ALL' || d.semestre == f.s) && 
+                             (f.m === 'ALL' || d.materia == f.m) && 
+                             (f.d === 'ALL' || d.nombre_doc == f.d) && 
+                             (f.tr === 'ALL' || d.turno == f.tr) &&
+                             (f.n === 'ALL' || d.NUCLEO == f.n) && 
+                             (f.a === 'ALL' || d['Área de conocimiento'] == f.a) && 
+                             (f.t === 'ALL' || d.TIPO == f.t) && 
+                             (f.sec === 'ALL' || d.SECTOR == f.sec);
+                
+                if (!pass) return false;
+                if (f.sema === 'ALL') return true;
+                const v = parseFloat(d.cal_1) || 0;
+                if (f.sema === 'ROJO') return v <= 4.0;
+                if (f.sema === 'AMARILLO') return v > 4.0 && v <= 6.0;
+                if (f.sema === 'NARANJA') return v > 6.0 && v <= 8.0;
+                if (f.sema === 'VERDE') return v > 8.0;
+                return true;
+            });
+
+            updateKPIs(currentFilteredData);
+            updateCharts(currentFilteredData);
+            updateTable(currentFilteredData);
+        };
+
+        const getConsolidatedData = (data) => {
+            const groups = {};
+            data.forEach(d => {
+                // Se incluye el turno en la llave de agrupación
+                const key = `${d.plantel}-${d.turno}-${d.grupo}-${d.materia}-${d.nombre_doc}`;
+                if (!groups[key]) groups[key] = { Plantel: d.plantel, Turno: d.turno || 'N/A', Grupo: d.grupo, Materia: d.materia, Docente: d.nombre_doc, Alumnos:0, Suma:0 };
+                groups[key].Alumnos++; 
+                groups[key].Suma += parseFloat(d.cal_1 || 0);
+            });
+            return Object.values(groups).map(g => ({
+                ...g,
+                Promedio: (g.Suma / g.Alumnos).toFixed(2)
+            }));
+        };
+
+        const exportToExcel = () => {
+            if (currentFilteredData.length === 0) return alert("No hay datos para exportar");
+            const consolidated = getConsolidatedData(currentFilteredData);
+            const ws = XLSX.utils.json_to_sheet(consolidated);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Reporte_Docentes");
+            XLSX.writeFile(wb, `Reporte_COBAED_${new Date().toISOString().slice(0,10)}.xlsx`);
+        };
+
+        const exportToPDF = () => {
+            if (currentFilteredData.length === 0) return alert("No hay datos para exportar");
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('l', 'mm', 'a4');
+            const consolidated = getConsolidatedData(currentFilteredData);
+            
+            doc.setFontSize(18);
+            doc.setTextColor(15, 23, 42);
+            doc.text("SISTEMA DE ANÁLISIS ACADÉMICO COBAED", 14, 20);
+            
+            doc.setFontSize(10);
+            doc.setTextColor(120, 53, 15);
+            doc.text(`REPORTE EJECUTIVO POR DOCENTE Y TURNO - FECHA: ${new Date().toLocaleString()}`, 14, 28);
+            
+            const tableRows = consolidated.map(g => [g.Plantel, g.Turno, g.Grupo, g.Materia, g.Docente, g.Alumnos, g.Promedio]);
+
+            doc.autoTable({
+                startY: 35,
+                head: [['PLANTEL', 'TURNO', 'GRUPO', 'MATERIA', 'DOCENTE', 'REGISTROS', 'PROM. CAL 1']],
+                body: tableRows,
+                theme: 'striped',
+                headStyles: { fillColor: [15, 23, 42], fontSize: 8 },
+                styles: { fontSize: 7, cellPadding: 2 },
+                columnStyles: {
+                    5: { halign: 'center' },
+                    6: { halign: 'center', fontStyle: 'bold' }
+                }
+            });
+
+            doc.save(`Reporte_Sems_Turno_${new Date().getTime()}.pdf`);
+        };
+
+        const updateKPIs = (data) => {
+            const totalFiltrados = data.length;
+            const registrosRiesgo = data.filter(d => (parseFloat(d.cal_1) || 0) < 6.0).length;
+            const porcentajeRiesgo = totalFiltrados > 0 ? ((registrosRiesgo / totalFiltrados) * 100).toFixed(1) : "0.0";
+
+            document.getElementById('kpi-alumnos').innerText = new Set(data.map(d => d.matricula)).size.toLocaleString();
+            document.getElementById('kpi-registros').innerText = totalFiltrados.toLocaleString();
+            document.getElementById('kpi-pct-riesgo').innerText = `${porcentajeRiesgo}% RIESGO ACADÉMICO`;
+            document.getElementById('kpi-total-global').innerText = dataGlobal.length.toLocaleString();
+            document.getElementById('kpi-planteles').innerText = new Set(data.map(d => d.plantel)).size;
+            const sum = data.reduce((acc, curr) => acc + (parseFloat(curr.cal_1) || 0), 0);
+            document.getElementById('kpi-promedio').innerText = (sum / (totalFiltrados || 1)).toFixed(1);
+        };
+
+        const updateCharts = (data) => {
+            const config = { responsive: true, displayModeBar: false };
+            const layoutBase = { 
+                paper_bgcolor: 'rgba(0,0,0,0)', 
+                plot_bgcolor: 'rgba(0,0,0,0)', 
+                font: { size: 10, family: 'Inter', color: PALETA.negro }, 
+                margin: { t: 40, b: 60, l: 150, r: 20 } 
+            };
+            const getCounts = (f) => { const c = {}; data.forEach(d => c[d[f]] = (c[d[f]] || 0) + 1); return c; };
+
+            const total = data.length || 1;
+            const dist = {"0-4":0, "4.1-6":0, "6.1-8":0, "> 8":0};
+            data.forEach(d => {
+                const v = parseFloat(d.cal_1) || 0;
+                if (v <= 4.0) dist["0-4"]++; else if (v <= 6.0) dist["4.1-6"]++; else if (v <= 8.0) dist["6.1-8"]++; else dist["> 8"]++;
+            });
+            const pctDist = Object.values(dist).map(v => ((v/total)*100).toFixed(1));
+            Plotly.newPlot('chart-semaforo-dist', [{
+                x: Object.keys(dist), y: pctDist, type: 'bar', text: pctDist.map(v=>v+'%'), textposition: 'auto',
+                marker: {color: ['#ef4444', '#facc15', '#fb923c', '#22c55e']}
+            }], { ...layoutBase, title: 'DISTRIBUCIÓN %', margin:{l:40} }, config);
+
+            Plotly.newPlot('chart-genero', [{ 
+                values: Object.values(getCounts('genero')), labels: Object.keys(getCounts('genero')), 
+                type: 'pie', hole: .6, marker: { colors: [PALETA.negro, PALETA.gris, '#cbd5e1'] }
+            }], { ...layoutBase, title: 'GÉNERO', margin:{l:20} }, config);
+
+            Plotly.newPlot('chart-turno', [{ 
+                x: Object.keys(getCounts('turno')), y: Object.values(getCounts('turno')), 
+                type: 'bar', marker: {color: PALETA.tierra} 
+            }], { ...layoutBase, title: 'TURNO', margin:{l:40} }, config);
+
+            Plotly.newPlot('chart-estatus', [{ 
+                values: Object.values(getCounts('estatus')), labels: Object.keys(getCounts('estatus')), 
+                type: 'pie', marker: { colors: [PALETA.negro, PALETA.tierra, PALETA.gris] }
+            }], { ...layoutBase, title: 'ESTATUS', margin:{l:20} }, config);
+
+            const getAvgBy = (f) => {
+                const m = {}; data.forEach(d => { if(!m[d[f]]) m[d[f]]={s:0,c:0}; m[d[f]].s+=(parseFloat(d.cal_1)||0); m[d[f]].c++; });
+                return Object.keys(m).map(k=>({l:k, a:m[k].s/m[k].c})).sort((a,b)=>a.a-b.a);
+            }
+
+            const pl = getAvgBy('plantel');
+            Plotly.newPlot('chart-planteles', [{ 
+                x: pl.map(i=>i.a), y: pl.map(i=>i.l), type: 'bar', orientation: 'h', 
+                marker:{color: PALETA.negro}, text: pl.map(i=>i.a.toFixed(2)), textposition: 'outside'
+            }], { ...layoutBase, title: 'RANKING PLANTELES', xaxis:{range:[0,11]} }, config);
+            
+            const mt = getAvgBy('materia').slice(-20);
+            Plotly.newPlot('chart-materias', [{ 
+                x: mt.map(i=>i.a), y: mt.map(i=>i.l), type: 'bar', orientation: 'h', 
+                marker:{color: PALETA.tierra}, text: mt.map(i=>i.a.toFixed(2)), textposition: 'outside'
+            }], { ...layoutBase, title: 'TOP 20 MATERIAS', xaxis:{range:[0,11]} }, config);
+        };
+
+        const updateTable = (data) => {
+            const consolidated = getConsolidatedData(data);
+            document.getElementById('tableBody').innerHTML = consolidated.slice(0, 500).map(g => {
+                const avg = parseFloat(g.Promedio);
+                const color = avg <= 4 ? 'color-rojo' : avg <= 6 ? 'color-amarillo' : avg <= 8 ? 'color-naranja' : 'color-verde';
+                return `<tr>
+                    <td class="p-4 border-r">${g.Plantel}</td>
+                    <td class="p-4 border-r text-stone-500 font-bold">${g.Turno}</td>
+                    <td class="p-4 text-center font-bold border-r">${g.Grupo}</td>
+                    <td class="p-4 border-r">${g.Materia}</td>
+                    <td class="p-4 border-r font-medium">${g.Docente}</td>
+                    <td class="p-4 text-center border-r">${g.Alumnos}</td>
+                    <td class="p-4 text-center ${color}">${avg.toFixed(1)}</td>
+                </tr>`;
+            }).join('');
+        };
+
+        function searchTable() {
+            const input = document.getElementById('search').value.toUpperCase();
+            const tr = document.getElementById('tableBody').getElementsByTagName('tr');
+            for (let i = 0; i < tr.length; i++) tr[i].style.display = tr[i].innerText.toUpperCase().includes(input) ? "" : "none";
+        }
+
+        const clearDatabase = () => { if(confirm("¿Restablecer sistema?")) { indexedDB.deleteDatabase(DB_NAME); location.reload(); } };
+
+        window.onload = async () => {
+            await initDB();
+            db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll().onsuccess = (e) => {
+                if (e.target.result.length > 0) { dataGlobal = e.target.result; setupFilters(); applyFilters(); }
+            };
+        };
+        document.getElementById('jsonInput').addEventListener('change', loadFile);
+    </script>
+</body>
+</html>
